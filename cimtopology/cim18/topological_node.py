@@ -15,9 +15,12 @@ Two cim17 defects are fixed by construction:
   ConnectivityNode <-> TopologicalNode (cim17 missed ``ConnectivityNode.TopologicalNode``, and the
   nodes drew as floating).
 
-cim17 also folded a shunt stranded behind an open breaker into the busbar's bus and set it out of
-service, a PSS/E export convention. That is not done here: such a shunt gets its own bus (and a
-dead island), and ``inService`` is never changed.
+One step goes beyond the IEC rule: a **stranded stub** -- a radial bay holding only switches and
+single-terminal equipment, cut off by an open switch -- folds into the bus it hangs from, and its
+equipment is set ``inService=False`` (:mod:`cimtopology.cim18.stranded`). Without it, every
+switched-off generator bay is an islanded bus that power-flow solvers reject. Each unit taken out is
+recorded with an ``SvStatus``, and a rebuild puts those units back in service before folding again,
+so closing the breaker brings the unit back.
 
 **This module owns a bus's state variables, both their creation and their removal.** Every bus gets
 one empty ``SvVoltage`` and one ``SvInjection`` (:func:`build_state_variables`), and a rebuild
@@ -32,6 +35,7 @@ import math
 from typing import TYPE_CHECKING
 
 from cimtopology.cim18.index import ModelIndex, index_model, label
+from cimtopology.cim18.stranded import fold_stranded_stubs, release_stranded, strand
 from cimtopology.cim18.switching import is_bus_tie
 from cimtopology.core.linknet import spanning_forest
 
@@ -55,8 +59,13 @@ def clear_topology(model: GraphModel) -> None:
     solved case was silently lost -- no exception, just no voltages.
 
     Deleting the dependents first is what makes it a clean sweep rather than a null-out.
+
+    The ``SvStatus`` records of the last stranded-stub fold go first of all, each putting its unit
+    back in service (:func:`~cimtopology.cim18.stranded.release_stranded`); the next fold strands
+    whatever is still cut off.
     """
     cim = model.cim
+    release_stranded(model)
     for cim_class in (cim.SvVoltage, cim.SvInjection, cim.TopologicalIsland, cim.TopologicalNode):
         for obj in list(model.graph.get(cim_class, {}).values()):
             model.delete(obj)
@@ -111,12 +120,14 @@ def build_state_variables(model: GraphModel, buses: list) -> None:
 
 
 def build_topological_nodes(model: GraphModel) -> list:
-    """Replace the model's TopologicalNodes with one per bus, and return them."""
+    """Replace the model's TopologicalNodes with one per bus, stranded stubs folded in, and return them."""
     cim = model.cim
     clear_topology(model)
     index = index_model(model)
+    roots = bus_roots(index, cim)
+    strand(model, fold_stranded_stubs(index, roots, cim))
     members: dict[int, list[int]] = {}
-    for node, root in enumerate(bus_roots(index, cim)[1:], start=1):
+    for node, root in enumerate(roots[1:], start=1):
         members.setdefault(root, []).append(node)
 
     buses = []

@@ -2,10 +2,12 @@
 
 An island crosses every piece of equipment that is in service and, for a switch, closed
 (``switching.energizes``): lines and transformers included, which is what makes it an island and not
-a bus. Bus ties always cross, so a TopologicalNode is never split between two islands. Run
+a bus. Equipment inside one bus always crosses -- every bus tie, and the open breaker of a folded
+stranded stub -- so a TopologicalNode is never split between two islands. Run
 ``build_topological_nodes`` first.
 
-Each island's angle reference is a node with an EnergySource, else one with a SynchronousMachine. An
+Each island's angle reference is a node with an in-service EnergySource, else one with an in-service
+SynchronousMachine (a folded generator is out of service, so it never anchors the busbar). An
 island with neither (cut off from every source) has none, and the count of those is logged: they are
 the unenergized islands CIM-Repair looks for. Islands are listed largest first.
 """
@@ -15,7 +17,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from cimtopology.cim18.index import index_model, label
-from cimtopology.cim18.switching import energizes, is_bus_tie
+from cimtopology.cim18.switching import energizes, in_service
 from cimtopology.core.linknet import spanning_forest
 
 if TYPE_CHECKING:
@@ -43,8 +45,11 @@ def build_topological_islands(model: GraphModel) -> list:
     if unassigned:
         raise ValueError(f"{len(unassigned)} ConnectivityNodes have no TopologicalNode "
                          f"(run build_topological_nodes first), e.g. {unassigned[:5]}")
-    crosses = [False] + [is_bus_tie(equipment, cim) or energizes(equipment, cim)
-                         for equipment in index.equipment[1:]]
+    crosses = [False]
+    for number, equipment in enumerate(index.equipment[1:], start=1):
+        buses = {id(index.nodes[index.linknet.terminal_node[end]].TopologicalNode)
+                 for end in index.linknet.equipment_terminals[number]}
+        crosses.append(len(buses) == 1 or energizes(equipment, cim))
     forest = spanning_forest(index.linknet, range(1, index.linknet.node_count + 1),
                              crosses=lambda equipment: crosses[equipment])
     groups: dict[int, list] = {}
@@ -76,6 +81,7 @@ def build_topological_islands(model: GraphModel) -> list:
 def _angle_reference(buses: list, cim):
     for kind in (cim.EnergySource, cim.SynchronousMachine):
         for bus in buses:
-            if any(isinstance(terminal.ConductingEquipment, kind) for terminal in bus.Terminal):
+            if any(isinstance(terminal.ConductingEquipment, kind) and in_service(terminal.ConductingEquipment)
+                   for terminal in bus.Terminal):
                 return bus
     return None
