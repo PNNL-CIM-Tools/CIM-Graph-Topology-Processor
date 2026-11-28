@@ -47,6 +47,15 @@ def test_islands_need_the_buses_first(ieee13):
 
 def test_node_breaker_islands(node_breaker):
     """The retained coupler is still closed, so it joins BB1 and BB2 into one island (though not one bus).
-    The generator behind the open breaker is an island of its own, referenced at its machine."""
+    The stranded generator folded into BB3's bus, so its open breaker is inside one bus and crosses.
+    The spare section BB4 is cut off on both sides: a dead island."""
     build_topology(node_breaker)
-    assert _islands(node_breaker) == [(4, 'tn_far'), (1, 'tn_g1')]
+    assert _islands(node_breaker) == [(4, 'tn_far'), (1, None)]
+
+
+def test_a_folded_generator_is_not_an_angle_reference(node_breaker):
+    """With the line out, the 115/13.8 kV side has no source. G1 sits on BB3's bus but is out of
+    service, so that island has no reference instead of being anchored at a switched-off unit."""
+    node_breaker.find_by_mRID('l1').inService = False
+    build_topology(node_breaker)
+    assert sorted(_islands(node_breaker), key=str) == [(1, 'tn_far'), (1, None), (3, None)]

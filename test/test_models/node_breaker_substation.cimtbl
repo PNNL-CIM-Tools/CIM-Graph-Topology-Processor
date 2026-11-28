@@ -8,11 +8,16 @@
 #    |
 #   BB2 n2 ==CB_T1== t1 =T1=  t2 ==CB_T2== n3 BB3 ==CB_G (open)== g1 (G1)
 #
-# Buses (closed, non-retained switches merge): {n1, j1, j2} {n2, t1} {far} {t2, n3} {g1}: 5 of 9 nodes.
-# Islands (closed switches cross, retained or not; lines and transformers cross): everything but g1,
-# referenced at far (EnergySource), and g1 alone, referenced at its SynchronousMachine.
+#   BB4 n4: an empty spare section, tied to n1 by CB_S1 (open) and to n2 by CB_S2 (open)
+#
+# Buses (closed, non-retained switches merge): {n1, j1, j2} {n2, t1} {far} {t2, n3} {g1} {n4}.
+# g1 is a stranded stub (only the generator and an open breaker) reaching one bus, so it folds:
+# {t2, n3, g1}, with G1 set out of service. n4 is a stub too, but it reaches both n1 and n2, so it
+# stays a bus of its own: 5 buses of 10 nodes.
+# Islands (closed switches cross, retained or not; lines and transformers cross; equipment inside one
+# bus crosses): everything but n4, referenced at far (EnergySource), and n4 alone, unreferenced.
 # Bus numbers: region R1 = 1, substation ALPHA = 1, levels V115 = 1, V13.8 = 2 (alphabetical):
-# BB1 100111 ALPHA_115_1, BB2 100112 ALPHA_115_2, BB3 100121 ALPHA_13_1.
+# BB1 100111 ALPHA_115_1, BB2 100112 ALPHA_115_2, BB3 100121 ALPHA_13_1, BB4 100113 ALPHA_115_3.
 
 Profile = cim18v17
 Authority = https://github.com/PNNL-CIM-Tools/CIM-Graph-Topology-Processor
@@ -40,11 +45,13 @@ Table ConnectivityNode: mRID, ConnectivityNodeContainer
     t2,  v13p8
     n3,  v13p8
     g1,  v13p8
+    n4,  v115
 
 Table BusbarSection: mRID, name, node, BaseVoltage, EquipmentContainer
     bb1, BB1, n1, bv_115kv,  v115
     bb2, BB2, n2, bv_115kv,  v115
     bb3, BB3, n3, bv_13p8kv, v13p8
+    bb4, BB4, n4, bv_115kv,  v115
 
 Object Junction: mRID=jn1, name=J1, node=j1, BaseVoltage=bv_115kv, EquipmentContainer=v115
 
@@ -54,6 +61,8 @@ Table Breaker: mRID, name, node1, node2, open, normalOpen, retained, BaseVoltage
     cb_t1,      CB_T1,      n2, t1, false, false, false, bv_115kv,  v115
     cb_t2,      CB_T2,      t2, n3, false, false, false, bv_13p8kv, v13p8
     cb_g,       CB_G,       n3, g1, true,  true,  false, bv_13p8kv, v13p8
+    cb_s1,      CB_S1,      n1, n4, true,  true,  false, bv_115kv,  v115
+    cb_s2,      CB_S2,      n2, n4, true,  true,  false, bv_115kv,  v115
 
 Object Disconnector: mRID=ds_l1, name=DS_L1, node1=n1, node2=j1, open=false, normalOpen=false, BaseVoltage=bv_115kv, EquipmentContainer=v115
 

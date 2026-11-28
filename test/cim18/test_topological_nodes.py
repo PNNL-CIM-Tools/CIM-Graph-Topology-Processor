@@ -165,31 +165,91 @@ def test_feeder_buses_are_not_numbered(ieee13):
 
 def test_node_breaker_buses(node_breaker):
     build_topological_nodes(node_breaker)
-    assert _buses(node_breaker) == [['far'], ['g1'], ['j1', 'j2', 'n1'], ['n2', 't1'], ['n3', 't2']]
+    assert _buses(node_breaker) == [['far'], ['g1', 'n3', 't2'], ['j1', 'j2', 'n1'], ['n2', 't1'], ['n4']]
 
 
 def test_a_retained_breaker_does_not_merge(node_breaker):
-    """CB_COUPLER is closed but retained, so BB1 and BB2 stay two buses; unretained, it merges them."""
+    """CB_COUPLER is closed but retained, so BB1 and BB2 stay two buses; unretained, it merges them.
+    BB4's two open breakers then reach one bus, so the spare section folds into it too."""
     _equipment(node_breaker, 'cb_coupler').retained = False
     build_topological_nodes(node_breaker)
-    assert ['j1', 'j2', 'n1', 'n2', 't1'] in _buses(node_breaker)
+    assert ['j1', 'j2', 'n1', 'n2', 'n4', 't1'] in _buses(node_breaker)
 
 
-def test_a_generator_behind_an_open_breaker_keeps_its_own_bus(node_breaker):
-    """cim17 folded it into BB3's bus and set it out of service; here neither happens."""
+def test_a_generator_stranded_behind_an_open_breaker_folds_out_of_service(node_breaker):
+    """CB_G cuts G1 off radially: its node joins BB3's bus, and G1 goes out of service (PSS/E status 0)."""
     build_topological_nodes(node_breaker)
     generator = _equipment(node_breaker, 'g1m')
-    assert generator.inService is None
-    assert [n.mRID for n in generator.Terminals[0].TopologicalNode.ConnectivityNodes] == ['g1']
+    assert generator.inService is False
+    assert generator.Terminals[0].TopologicalNode is _equipment(node_breaker, 'n3').TopologicalNode
+
+
+def test_the_fold_is_recorded_with_an_sv_status(node_breaker):
+    build_topological_nodes(node_breaker)
+    build_topological_nodes(node_breaker)
+    [status] = node_breaker.graph[node_breaker.cim.SvStatus].values()
+    generator = _equipment(node_breaker, 'g1m')
+    assert status.inService is False and status.ConductingEquipment is generator
+    assert generator.SvStatus == [status]
+
+
+def test_closing_the_breaker_puts_the_generator_back_in_service(node_breaker):
+    """Closed, CB_G merges G1 by the IEC rule, and the rebuild releases the unit the fold took out."""
+    build_topological_nodes(node_breaker)
     _equipment(node_breaker, 'cb_g').open = False
     build_topological_nodes(node_breaker)
+    generator = _equipment(node_breaker, 'g1m')
     assert ['g1', 'n3', 't2'] in _buses(node_breaker)
+    assert generator.inService is True
+    assert generator.SvStatus == [] and not node_breaker.graph.get(node_breaker.cim.SvStatus)
+
+
+def test_a_unit_out_of_service_in_the_data_stays_out(node_breaker):
+    """The fold leaves G1 alone and records nothing, so closing the breaker does not switch it on."""
+    generator = _equipment(node_breaker, 'g1m')
+    generator.inService = False
+    build_topological_nodes(node_breaker)
+    assert not node_breaker.graph.get(node_breaker.cim.SvStatus)
+    _equipment(node_breaker, 'cb_g').open = False
+    build_topological_nodes(node_breaker)
+    assert generator.inService is False
+
+
+def test_a_closed_retained_breaker_does_not_strand_its_generator(node_breaker):
+    """Retained and closed, CB_G keeps G1 a bus of its own, but G1 is energized, so nothing folds."""
+    breaker = _equipment(node_breaker, 'cb_g')
+    breaker.open, breaker.retained = False, True
+    build_topological_nodes(node_breaker)
+    assert ['g1'] in _buses(node_breaker)
+    assert _equipment(node_breaker, 'g1m').inService is None
+
+
+def test_a_stub_between_two_buses_does_not_fold(node_breaker):
+    """BB4 has nothing on it but open breakers, to BB1 and to BB2: folding would have to pick a side."""
+    build_topological_nodes(node_breaker)
+    assert ['n4'] in _buses(node_breaker)
+
+
+def test_a_split_bus_section_does_not_fold(node_breaker):
+    """With CB_COUPLER open, BB2's section is dead, but it holds a transformer, so it is a real bus."""
+    _equipment(node_breaker, 'cb_coupler').open = True
+    build_topological_nodes(node_breaker)
+    assert ['n2', 't1'] in _buses(node_breaker) and ['j1', 'j2', 'n1'] in _buses(node_breaker)
+
+
+def test_a_stub_reached_through_another_stub_folds(node_breaker):
+    """With CB_T2 open too, BB3 holds only open breakers: a stub, chained to G1's. Together they reach
+    one real bus, T1's low side, and fold into it."""
+    _equipment(node_breaker, 'cb_t2').open = True
+    build_topological_nodes(node_breaker)
+    assert ['g1', 'n3', 't2'] in _buses(node_breaker)
+    assert _equipment(node_breaker, 'g1m').inService is False
 
 
 def test_bus_numbers(node_breaker):
     cim = node_breaker.cim
     build_topological_nodes(node_breaker)
-    assert number_buses(node_breaker) == 3
+    assert number_buses(node_breaker) == 4
     numbers = {bus.mRID: (bus.busNumber, bus.busName) for bus in node_breaker.graph[cim.TopologicalNode].values()}
     assert numbers == {'tn_n1': (100111, 'ALPHA_115_1'), 'tn_n2': (100112, 'ALPHA_115_2'),
-                       'tn_t2': (100121, 'ALPHA_13_1'), 'tn_far': (None, None), 'tn_g1': (None, None)}
+                       'tn_t2': (100121, 'ALPHA_13_1'), 'tn_n4': (100113, 'ALPHA_115_3'), 'tn_far': (None, None)}
