@@ -107,17 +107,19 @@ switching), and writes both sides of every association. cim-graph sets neither s
 - `topological_node.py`: buses. CNs merge across bus ties only (IEC 61970-301). An open or retained
   switch splits a bus, and lines and transformers never merge. BaseVoltage comes from the CN, its
   VoltageLevel, or the equipment (a transformer terminal's end). Conflicting values raise.
-- `stranded.py`: `fold_stranded_stubs`, run by the bus builder after the IEC merge. A *stub* is a bus
-  holding only Connectors (Junction, BusbarSection: every PSM node has a Junction, so they prove
-  nothing), single-terminal equipment, and switches that are all open where they leave the bus.
-  Stubs chained by open switches that reach **exactly one** real bus fold into it, and their
-  single-terminal equipment gets `inService=False`. Zero or 2+ buses: left alone and logged.
-  `strand` records each unit it takes out with an `SvStatus(inService=False)`; `release_stranded`
-  (run by `clear_topology`) puts those units back to `inService=True` and deletes every SvStatus.
+- `stranded.py`: dead radial bays. A *stub* is a bus holding only Connectors (Junction, BusbarSection:
+  every PSM node has a Junction, so they prove nothing), single-terminal equipment, and switches that
+  are all open where they leave the bus. Stubs chained by open switches that reach **exactly one**
+  real bus are *hosted* by it; zero or 2+ buses: no host, logged. `stub_hosts(model)` (public) maps
+  each hosted stub TopologicalNode to its host, read from the buses as built (`TopologicalNode.Terminal`),
+  so it works on bus-branch and mixed models too (no CN index). The bus builder strands the
+  stubs' single-terminal units: `strand` sets `inService=False` and records an
+  `SvStatus(inService=False)`; `release_stranded` (run by `clear_topology`) puts those units back to
+  `inService=True` and deletes every SvStatus. **A stub keeps its own TopologicalNode and number.**
 - `bus_numbers.py`: a port of cim17 `BusNumberMapper` (same formula and spillover). It writes the native
   `busNumber`/`busName` on buses holding a BusbarSection or Junction.
-- `topological_island.py`: an island crosses every in-service closed piece of equipment, and any
-  equipment inside one bus (bus ties, a folded stub's open breaker). The angle reference is a bus with
+- `topological_island.py`: an island crosses every in-service closed piece of equipment, and every
+  bus tie. The angle reference is a bus with
   an in-service EnergySource, else an in-service SynchronousMachine. Islands with neither are logged;
   they are the unenergized islands.
 - `topology.py`: `build_topology(model)` builds the nodes, then the islands.
@@ -134,17 +136,23 @@ switching), and writes both sides of every association. cim-graph sets neither s
 6. Switch areas are numbered breadth first from the head (`{feeder mRID}.{n}`).
 7. Buses follow the IEC rule, clear stale topology first (cim17 defect A), and write
    `ConnectivityNode.TopologicalNode` (cim17 defect B). There is no BusNameMarker or aliasName.
-   **Stranded stubs fold** (user decision 2026-11-28, reversing the earlier "not ported"): a generator,
-   load or shunt cut off radially by an open breaker joins the bus it hangs from and goes
-   `inService=False`. Without it every switched-off bay is an islanded bus (PSS/E type 4, ~80 in the
-   Cascadia recording) that power-flow solvers reject. `inService` is real-time and `normallyInService`
-   is the planning case; cimhub_raw writes PSS/E status 0 from `inService`. A rebuild after a breaker
-   closes puts the unit back in service, via its SvStatus. **Never reset every unit to True instead**:
-   a unit out of service in the data gets no SvStatus and must stay out (the Cascadia recording ships
-   146 cold-load NonConformLoads out of service on live buses). cim17's fold broke split buses
-   because it searched across *any* non-retained switch from any unassigned shunt and took the first
-   bus it found. The stub rule and the one-bus rule are what prevent that, and
-   `test_a_split_bus_section_does_not_fold` / `test_a_stub_between_two_buses_does_not_fold` pin it.
+   **Stranded stubs are hosted, not folded** (user decisions 2026-11-28): a generator, load or shunt
+   cut off radially by an open breaker goes `inService=False`, and `stub_hosts` names the bus its bay
+   hangs from. **The RAW exporter (cimhub_raw) folds the stub into its host**, so PSS/E does not see
+   ~80 islanded type-4 buses that solvers reject. Do not fold in the TopologicalNodes: 0.1.2a3 did,
+   and since every PSM node carries a Junction with its own voltage sensor, all 113 dead stub nodes
+   put a 0 V reading on a live bus's SvVoltage. cimgraph's `apply_measurements` raised (0 V vs
+   22 kV at COYOTE RIDGE) and broke psm_api_service's `build_basecase`. A TopologicalNode across an
+   open breaker is not one electrical node. Stubs stay numbered, so a bay switching never renumbers
+   its neighbours (a2's 291 numbered Cascadia buses). `inService` is real-time and
+   `normallyInService` is the planning case; cimhub_raw writes PSS/E status 0 from `inService`. A
+   rebuild after a breaker closes puts the unit back in service, via its SvStatus. **Never reset
+   every unit to True instead**: a unit out of service in the data gets no SvStatus and must stay out
+   (the Cascadia recording ships 146 cold-load NonConformLoads out of service on live buses).
+   cim17's fold broke split buses because it searched across *any* non-retained switch from any
+   unassigned shunt and took the first bus it found. The stub rule and the one-bus rule prevent that;
+   `test_a_split_bus_section_is_not_a_stub` / `test_a_stub_between_two_buses_has_no_host` pin it, and
+   `test_a_stub_keeps_its_own_bus` pins the a3 regression.
    **This module owns a bus's `SvVoltage` and `SvInjection`, both ends of their lifetime.**
    `build_state_variables` gives every bus one empty object of each, and `clear_topology` deletes them
    first on a rebuild, **before the nodes they hang from**.

@@ -10,12 +10,12 @@
 #
 #   BB4 n4: an empty spare section, tied to n1 by CB_S1 (open) and to n2 by CB_S2 (open)
 #
-# Buses (closed, non-retained switches merge): {n1, j1, j2} {n2, t1} {far} {t2, n3} {g1} {n4}.
-# g1 is a stranded stub (only the generator and an open breaker) reaching one bus, so it folds:
-# {t2, n3, g1}, with G1 set out of service. n4 is a stub too, but it reaches both n1 and n2, so it
-# stays a bus of its own: 5 buses of 10 nodes.
-# Islands (closed switches cross, retained or not; lines and transformers cross; equipment inside one
-# bus crosses): everything but n4, referenced at far (EnergySource), and n4 alone, unreferenced.
+# Buses (closed, non-retained switches merge): {n1, j1, j2} {n2, t1} {far} {t2, n3} {g1} {n4}: 6 buses
+# of 10 nodes. g1 is a stranded stub (only the generator and an open breaker) reaching one bus,
+# {t2, n3}, which is its host, and G1 is set out of service. n4 is a stub too, but it reaches both n1
+# and n2, so it has no host.
+# Islands (closed switches cross, retained or not; lines and transformers cross): everything but g1
+# and n4, referenced at far (EnergySource), and g1 and n4 alone, unreferenced.
 # Bus numbers: region R1 = 1, substation ALPHA = 1, levels V115 = 1, V13.8 = 2 (alphabetical):
 # BB1 100111 ALPHA_115_1, BB2 100112 ALPHA_115_2, BB3 100121 ALPHA_13_1, BB4 100113 ALPHA_115_3.
 

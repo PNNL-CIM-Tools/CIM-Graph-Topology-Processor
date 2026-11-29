@@ -15,12 +15,12 @@ Two cim17 defects are fixed by construction:
   ConnectivityNode <-> TopologicalNode (cim17 missed ``ConnectivityNode.TopologicalNode``, and the
   nodes drew as floating).
 
-One step goes beyond the IEC rule: a **stranded stub** -- a radial bay holding only switches and
-single-terminal equipment, cut off by an open switch -- folds into the bus it hangs from, and its
-equipment is set ``inService=False`` (:mod:`cimtopology.cim18.stranded`). Without it, every
-switched-off generator bay is an islanded bus that power-flow solvers reject. Each unit taken out is
-recorded with an ``SvStatus``, and a rebuild puts those units back in service before folding again,
-so closing the breaker brings the unit back.
+One step goes beyond the IEC rule: the units of a **stranded stub** -- a radial bay holding only
+switches and single-terminal equipment, cut off by an open switch -- are set ``inService=False``
+(:mod:`cimtopology.cim18.stranded`). The stub stays a bus of its own, with its own voltage; the RAW
+exporter folds it into its host bus (``stub_hosts``). Each unit taken out is recorded with an
+``SvStatus``, and a rebuild puts those units back in service before stranding again, so closing the
+breaker brings the unit back.
 
 **This module owns a bus's state variables, both their creation and their removal.** Every bus gets
 one empty ``SvVoltage`` and one ``SvInjection`` (:func:`build_state_variables`), and a rebuild
@@ -35,7 +35,7 @@ import math
 from typing import TYPE_CHECKING
 
 from cimtopology.cim18.index import ModelIndex, index_model, label
-from cimtopology.cim18.stranded import fold_stranded_stubs, release_stranded, strand
+from cimtopology.cim18.stranded import release_stranded, strand, stranded_units
 from cimtopology.cim18.switching import is_bus_tie
 from cimtopology.core.linknet import spanning_forest
 
@@ -120,12 +120,11 @@ def build_state_variables(model: GraphModel, buses: list) -> None:
 
 
 def build_topological_nodes(model: GraphModel) -> list:
-    """Replace the model's TopologicalNodes with one per bus, stranded stubs folded in, and return them."""
+    """Replace the model's TopologicalNodes with one per bus, strand the units of dead stubs, and return the buses."""
     cim = model.cim
     clear_topology(model)
     index = index_model(model)
     roots = bus_roots(index, cim)
-    strand(model, fold_stranded_stubs(index, roots, cim))
     members: dict[int, list[int]] = {}
     for node, root in enumerate(roots[1:], start=1):
         members.setdefault(root, []).append(node)
@@ -151,6 +150,7 @@ def build_topological_nodes(model: GraphModel) -> list:
         model.add_to_graph(bus)
         buses.append(bus)
     build_state_variables(model, buses)
+    strand(model, stranded_units(model))
     return buses
 
 
