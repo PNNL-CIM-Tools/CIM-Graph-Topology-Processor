@@ -9,11 +9,8 @@
 # released both branches move on to the next patch. Bump the target in a PR
 # for minor/major releases.
 #
-# cim-graph, cim-profiles and cimtables come from PyPI here: [tool.uv.sources] points at
-# sibling checkouts for local development only, so every uv call that resolves
-# takes --no-sources, and `uv version` writes with --frozen (it would re-lock
-# against those missing paths). The lockfile is the sibling one, so it is not
-# used (--locked) in CI.
+# cim-graph, cim-profiles and cimtables come from PyPI. `uv version` writes with
+# --frozen so setting the published version does not re-lock.
 #
 # Uses PyPI Trusted Publishing (OIDC); no API token is stored. One-time setup:
 #   1. PyPI -> Publishing -> add GitHub publisher for project cim-topology:
@@ -74,10 +71,10 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Test
-        run: uv run --no-sources pytest
+        run: uv run pytest
 
       - name: Build
-        run: uv build --no-sources
+        run: uv build
 
       - uses: actions/upload-artifact@v7
         with:
