@@ -1,8 +1,8 @@
-"""cim18v17 fixtures.
+"""cim18v17 fixtures, all in ``test/test_models``.
 
-IEEE13_CDPSM and tier2_switch_delimited come from a CIMTBL-Models checkout: ``$CIMTBL_MODELS``, else the
-sibling ``../CIMTBL-Models`` (like the uv sources); tests that need it skip without it. The node-breaker
-substation is in ``test/test_models``.
+``IEEE13_CDPSM/`` and ``IEEE13_tiered/`` are copies of the CIMTBL-Models fixtures of the same names
+(https://github.com/PNNL-CIM-Tools/CIMTBL-Models, ``distribution/IEEE/IEEE13_CDPSM`` and
+``tiered_tso_dso/IEEE13``); ``node_breaker_substation.cimtbl`` is hand-written for this repo.
 
 ``cimtables.load_model`` writes the profile and model scope into the process environment; each load
 here restores it afterwards, so the cim17 tests (which select ``cimhub_2023``) are not affected.
@@ -12,19 +12,16 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).parents[2]
-CIMTBL_MODELS = Path(os.environ.get('CIMTBL_MODELS', REPO.parent / 'CIMTBL-Models'))
-IEEE13 = CIMTBL_MODELS / 'distribution' / 'IEEE' / 'IEEE13_CDPSM' / 'IEEE13_CDPSM.cimtbl'
-TIER2 = CIMTBL_MODELS / 'tiered_tso_dso' / 'IEEE13' / 'tier2_switch_delimited.cimtbl'
-NODE_BREAKER = REPO / 'test' / 'test_models' / 'node_breaker_substation.cimtbl'
+TEST_MODELS = Path(__file__).parents[1] / 'test_models'
+IEEE13 = TEST_MODELS / 'IEEE13_CDPSM' / 'IEEE13_CDPSM.cimtbl'
+TIER2 = TEST_MODELS / 'IEEE13_tiered' / 'tier2_switch_delimited.cimtbl'
+NODE_BREAKER = TEST_MODELS / 'node_breaker_substation.cimtbl'
 
 _ENVIRONMENT = ('CIMG_CIM_PROFILE', 'CIMG_MODEL_AUTHORITY', 'CIMG_MODEL_NAME')
 
 
 def load(path: Path):
     """``cimtables.load_model(path)``, with the process environment put back afterwards."""
-    if not path.exists():
-        pytest.skip(f'{path} not found (set CIMTBL_MODELS to a CIMTBL-Models checkout)')
     import cimtables
     from cimgraph.core.env_vars import get_cim_profile
     with pytest.MonkeyPatch.context() as env:

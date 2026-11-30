@@ -1,0 +1,17 @@
+# Shared by every tier: who/where, plus voltage levels. Public at every tier.
+
+Profile = cim18v17
+Authority = https://github.com/PNNL-CIM-Tools/CIMTBL-Models
+# One model scope for every tier, so shared objects keep one UUID across tiers
+Model = IEEE13_tiered
+
+Object GeographicalRegion: mRID=rgn_demo_utility, name=demo_utility, description=Demo Electric Utility
+Object SubGeographicalRegion: mRID=srgn_demo_service_area, name=demo_service_area, Region=rgn_demo_utility
+
+Object Substation: mRID=sub_ieee13, name=ieee13_sub, description=115/4.16 kV distribution substation, Region=srgn_demo_service_area
+Object Feeder: mRID=fdr_ieee13nodeckt, name=ieee13nodeckt, description=IEEE 13 node test feeder, NormalEnergizingSubstation=sub_ieee13
+
+Table BaseVoltage: mRID, nominalVoltage (kV)
+    bv_115kv,  115
+    bv_4p16kv, 4.16
+    bv_480v,   0.48

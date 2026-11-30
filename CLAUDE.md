@@ -31,14 +31,14 @@ number_buses(model)                   # busNumber / busName on busbar and juncti
 ## Development Commands
 
 ```bash
-uv sync                              # cim-graph, cim-profiles, cimtables come from sibling checkouts
-.venv/bin/python -m pytest test      # all tests (core, cim17, cim18; cim18 needs ../CIMTBL-Models)
-uv run --with networkx --with scipy --with rustworkx --with igraph python benchmarks/run.py
+uv sync                              # cim-graph, cim-profiles, cimtables come from PyPI
+.venv/bin/python -m pytest test      # all tests (core, cim17, cim18); fixtures are in test/test_models
 python topology_background_service.py   # GridAPPS-D service (cim17 path; needs --extra gridappsd)
 ```
 
-`[tool.uv.sources]` in pyproject.toml points cim-graph, cim-profiles and cimtables at
-`../CIM-Graph`, `../CIM-Profiles` and `../CIM-Tables`, as editable installs.
+Dependencies resolve from PyPI only (stable releases; no `[tool.uv.sources]`, no pre-releases),
+so local runs and CI test the same versions. To try an unreleased sibling change, use
+`uv pip install -e ../CIM-Graph` in the venv; never commit a path source.
 
 ## Architecture
 
@@ -237,19 +237,21 @@ with `CIMG_CIM_PROFILE=cim18v17`. cimhub_2026 is being deleted, so don't target 
   section BB4 between two open breakers). Its
   header gives the expected buses, islands and bus numbers. No CIMTBL-Models fixture has a
   BusbarSection or VoltageLevel.
-- CIMTBL-Models (`$CIMTBL_MODELS`, default `../CIMTBL-Models`; the cim18 tests skip without it):
-  - `distribution/IEEE/IEEE13_CDPSM`: the CIM18 reference feeder (sub3 three-winding, reg1-3, xfm1,
-    tpoletop). It has no NormalHeadTerminal, so the feeder area starts at the EnergySource.
-  - `tiered_tso_dso/IEEE13/tier2_switch_delimited.cimtbl`: hand-built expected switch areas. The tests
-    check the boundary terminals against it.
+- Copies of CIMTBL-Models fixtures (https://github.com/PNNL-CIM-Tools/CIMTBL-Models, copied at
+  68a596a). The tests are self-contained: never point them at a checkout or any path outside the repo.
+  - `test/test_models/IEEE13_CDPSM/` (from `distribution/IEEE/IEEE13_CDPSM`): the CIM18 reference
+    feeder (sub3 three-winding, reg1-3, xfm1, tpoletop). It has no NormalHeadTerminal, so the feeder
+    area starts at the EnergySource.
+  - `test/test_models/IEEE13_tiered/` (from `tiered_tso_dso/IEEE13`, `common` + `tier2` only):
+    `tier2_switch_delimited.cimtbl` is the hand-built expected switch areas. The tests check the
+    boundary terminals against it.
   - Load fixtures with `test/cim18/conftest.load`, never `cimtables.load_model` directly.
     `load_model` writes `CIMG_CIM_PROFILE` into the process environment, and `load` restores it so the
     cim17 tests still see `cimhub_2023`.
-- `/home/ande188/CIMHub_2_0/debug/*.sxst`: native CYME networks for the benchmark (IEEE9500 from DSS,
-  Beaverton, a meshed secondary network, Duquesne at 128k buses).
 
-`benchmarks/RESULTS.md` records why the core is a pure-Python LinkNet: about 0.2 s per operation at
-128k buses, 2-4x faster than networkx. It also records data defects the walk found. The IEEE9500 SXST
+Why the core is a pure-Python LinkNet: a backend benchmark (2026-11-07, removed from the repo; see git
+history before 0.1.2) measured about 0.2 s per operation at 128k buses, 2-4x faster than networkx.
+It also found data defects. The IEEE9500 SXST
 dropped its source reactor and its 11 normally-open ties, and 248 lines of the hand-sorted
 `LinesSwitchesGeometry.dss` are written downstream-first.
 

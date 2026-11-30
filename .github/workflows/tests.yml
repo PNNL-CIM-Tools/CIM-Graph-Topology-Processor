@@ -1,6 +1,6 @@
 ---
 # Runs tests on every PR, then routes Dependabot PRs into develop by group
-# (the same chain as CIM-Profiles; --no-sources: see release.yml)
+# (the same chain as CIM-Profiles)
 # (see dependabot.yml):
 #   python           lockfile-only minor/patch bumps -> merge, no release
 #   python-security  merge; if a runtime dep is affected, raise its
@@ -30,7 +30,7 @@ jobs:
           python-version: "3.10"
 
       - name: Test
-        run: uv run --no-sources pytest
+        run: uv run pytest
 
   dependabot:
     needs: test
@@ -69,7 +69,7 @@ jobs:
             echo "Only dev or transitive deps affected; no release needed"
             exit 0
           fi
-          uv lock --no-sources
+          uv lock
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "Raise minimum versions for security fixes" -m "$RAISED"
