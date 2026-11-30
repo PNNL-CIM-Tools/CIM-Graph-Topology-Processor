@@ -31,14 +31,14 @@ number_buses(model)                   # busNumber / busName on busbar and juncti
 ## Development Commands
 
 ```bash
-uv sync                              # cim-graph, cim-profiles, cimtables come from sibling checkouts
-.venv/bin/python -m pytest test      # all tests (core, cim17, cim18; cim18 needs ../CIMTBL-Models)
-uv run --with networkx --with scipy --with rustworkx --with igraph python benchmarks/run.py
+uv sync                              # cim-graph, cim-profiles, cimtables come from PyPI
+.venv/bin/python -m pytest test      # all tests (core, cim17, cim18); fixtures are in test/test_models
 python topology_background_service.py   # GridAPPS-D service (cim17 path; needs --extra gridappsd)
 ```
 
-`[tool.uv.sources]` in pyproject.toml points cim-graph, cim-profiles and cimtables at
-`../CIM-Graph`, `../CIM-Profiles` and `../CIM-Tables`, as editable installs.
+Dependencies resolve from PyPI only (stable releases; no `[tool.uv.sources]`, no pre-releases),
+so local runs and CI test the same versions. To try an unreleased sibling change, use
+`uv pip install -e ../CIM-Graph` in the venv; never commit a path source.
 
 ## Architecture
 
@@ -107,11 +107,21 @@ switching), and writes both sides of every association. cim-graph sets neither s
 - `topological_node.py`: buses. CNs merge across bus ties only (IEC 61970-301). An open or retained
   switch splits a bus, and lines and transformers never merge. BaseVoltage comes from the CN, its
   VoltageLevel, or the equipment (a transformer terminal's end). Conflicting values raise.
+- `stranded.py`: dead radial bays. A *stub* is a bus holding only Connectors (Junction, BusbarSection:
+  every PSM node has a Junction, so they prove nothing), single-terminal equipment, and switches that
+  are all open where they leave the bus. Stubs chained by open switches that reach **exactly one**
+  real bus are *hosted* by it; zero or 2+ buses: no host, logged. `stub_hosts(model)` (public) maps
+  each hosted stub TopologicalNode to its host, read from the buses as built (`TopologicalNode.Terminal`),
+  so it works on bus-branch and mixed models too (no CN index). The bus builder strands the
+  stubs' single-terminal units: `strand` sets `inService=False` and records an
+  `SvStatus(inService=False)`; `release_stranded` (run by `clear_topology`) puts those units back to
+  `inService=True` and deletes every SvStatus. **A stub keeps its own TopologicalNode and number.**
 - `bus_numbers.py`: a port of cim17 `BusNumberMapper` (same formula and spillover). It writes the native
   `busNumber`/`busName` on buses holding a BusbarSection or Junction.
-- `topological_island.py`: an island crosses every in-service closed piece of equipment, and bus ties
-  always. The angle reference is an EnergySource bus, else a SynchronousMachine bus. Islands with
-  neither are logged; they are the unenergized islands.
+- `topological_island.py`: an island crosses every in-service closed piece of equipment, and every
+  bus tie. The angle reference is a bus with
+  an in-service EnergySource, else an in-service SynchronousMachine. Islands with neither are logged;
+  they are the unenergized islands.
 - `topology.py`: `build_topology(model)` builds the nodes, then the islands.
 
 **Changes from cim17** (each is tested in `test/cim18/`):
@@ -126,8 +136,40 @@ switching), and writes both sides of every association. cim-graph sets neither s
 6. Switch areas are numbered breadth first from the head (`{feeder mRID}.{n}`).
 7. Buses follow the IEC rule, clear stale topology first (cim17 defect A), and write
    `ConnectivityNode.TopologicalNode` (cim17 defect B). There is no BusNameMarker or aliasName.
-   **The isolated-shunt fold is not ported**: a shunt behind an open breaker keeps its own bus and a
-   dead island, and `inService` is never changed. The fold is a PSS/E-export convention.
+   **Stranded stubs are hosted, not folded** (user decisions 2026-11-28): a generator, load or shunt
+   cut off radially by an open breaker goes `inService=False`, and `stub_hosts` names the bus its bay
+   hangs from. **The RAW exporter (cimhub_raw) folds the stub into its host**, so PSS/E does not see
+   ~80 islanded type-4 buses that solvers reject. Do not fold in the TopologicalNodes: 0.1.2a3 did,
+   and since every PSM node carries a Junction with its own voltage sensor, all 113 dead stub nodes
+   put a 0 V reading on a live bus's SvVoltage. cimgraph's `apply_measurements` raised (0 V vs
+   22 kV at COYOTE RIDGE) and broke psm_api_service's `build_basecase`. A TopologicalNode across an
+   open breaker is not one electrical node. Stubs stay numbered, so a bay switching never renumbers
+   its neighbours (a2's 291 numbered Cascadia buses). `inService` is real-time and
+   `normallyInService` is the planning case; cimhub_raw writes PSS/E status 0 from `inService`. A
+   rebuild after a breaker closes puts the unit back in service, via its SvStatus. **Never reset
+   every unit to True instead**: a unit out of service in the data gets no SvStatus and must stay out
+   (the Cascadia recording ships 146 cold-load NonConformLoads out of service on live buses).
+   cim17's fold broke split buses because it searched across *any* non-retained switch from any
+   unassigned shunt and took the first bus it found. The stub rule and the one-bus rule prevent that;
+   `test_a_split_bus_section_is_not_a_stub` / `test_a_stub_between_two_buses_has_no_host` pin it, and
+   `test_a_stub_keeps_its_own_bus` pins the a3 regression.
+   **This module owns a bus's `SvVoltage` and `SvInjection`, both ends of their lifetime.**
+   `build_state_variables` gives every bus one empty object of each, and `clear_topology` deletes them
+   first on a rebuild, **before the nodes they hang from**.
+
+   *Why creation lives here:* neither class has any reference field but `TopologicalNode` (`SvVoltage`
+   is `identifier`, `angle`, `phase`, `v`, `TopologicalNode`). There is no `ConnectivityNode` field, so
+   neither can be written before the buses exist -- an importer reading a node-breaker source has no
+   bus to point at, and the grouping is snapshot-scoped anyway. They are created **empty**: this layer
+   owns the association, not the solved value, which a solver or a case importer fills in afterwards by
+   reaching the object through its bus. One per bus, because `get_node_voltage` raises on two balanced.
+
+   *Why deletion must precede the nodes:* `model.delete()` alone will not do it. `TopologicalNode.SvVoltage`
+   is a declared field, so deleting a node *nulls* the SvVoltage's reference and leaves the object in the
+   graph holding a voltage that belongs to no bus. Measured on a 2,678-node node-breaker model: all 2,678
+   survived a rebuild to 280 buses, none referencing a live bus, and `get_node_voltage` returned None for
+   all 280 real buses -- so a PSS/E export lost its bus voltages with nothing raised. Clearing is by
+   class, so an orphan already in the graph goes too.
 8. `build_topology` has no `xfmr_boundary`. A bus never spans a transformer, and an island always crosses one.
 
 ### `cimtopology/cim17/`: frozen reference
@@ -191,22 +233,25 @@ with `CIMG_CIM_PROFILE=cim18v17`. cimhub_2026 is being deleted, so don't target 
   that `test/cim17` rebuilds. **Keep it**: it is the cim17 behavioral reference. The repo does not use Git
   LFS (these files were always plain blobs), so don't add LFS rules back to `.gitattributes`.
 - `test/test_models/node_breaker_substation.cimtbl`: a hand-written cim18v17 node-breaker substation
-  (retained coupler, line and transformer bays, a Junction, a generator behind an open breaker). Its
+  (retained coupler, line and transformer bays, a Junction, a generator behind an open breaker, a spare
+  section BB4 between two open breakers). Its
   header gives the expected buses, islands and bus numbers. No CIMTBL-Models fixture has a
   BusbarSection or VoltageLevel.
-- CIMTBL-Models (`$CIMTBL_MODELS`, default `../CIMTBL-Models`; the cim18 tests skip without it):
-  - `distribution/IEEE/IEEE13_CDPSM`: the CIM18 reference feeder (sub3 three-winding, reg1-3, xfm1,
-    tpoletop). It has no NormalHeadTerminal, so the feeder area starts at the EnergySource.
-  - `tiered_tso_dso/IEEE13/tier2_switch_delimited.cimtbl`: hand-built expected switch areas. The tests
-    check the boundary terminals against it.
+- Copies of CIMTBL-Models fixtures (https://github.com/PNNL-CIM-Tools/CIMTBL-Models, copied at
+  68a596a). The tests are self-contained: never point them at a checkout or any path outside the repo.
+  - `test/test_models/IEEE13_CDPSM/` (from `distribution/IEEE/IEEE13_CDPSM`): the CIM18 reference
+    feeder (sub3 three-winding, reg1-3, xfm1, tpoletop). It has no NormalHeadTerminal, so the feeder
+    area starts at the EnergySource.
+  - `test/test_models/IEEE13_tiered/` (from `tiered_tso_dso/IEEE13`, `common` + `tier2` only):
+    `tier2_switch_delimited.cimtbl` is the hand-built expected switch areas. The tests check the
+    boundary terminals against it.
   - Load fixtures with `test/cim18/conftest.load`, never `cimtables.load_model` directly.
     `load_model` writes `CIMG_CIM_PROFILE` into the process environment, and `load` restores it so the
     cim17 tests still see `cimhub_2023`.
-- `/home/ande188/CIMHub_2_0/debug/*.sxst`: native CYME networks for the benchmark (IEEE9500 from DSS,
-  Beaverton, a meshed secondary network, Duquesne at 128k buses).
 
-`benchmarks/RESULTS.md` records why the core is a pure-Python LinkNet: about 0.2 s per operation at
-128k buses, 2-4x faster than networkx. It also records data defects the walk found. The IEEE9500 SXST
+Why the core is a pure-Python LinkNet: a backend benchmark (2026-11-07, removed from the repo; see git
+history before 0.1.2) measured about 0.2 s per operation at 128k buses, 2-4x faster than networkx.
+It also found data defects. The IEEE9500 SXST
 dropped its source reactor and its 11 normally-open ties, and 248 lines of the hand-sorted
 `LinesSwitchesGeometry.dss` are written downstream-first.
 

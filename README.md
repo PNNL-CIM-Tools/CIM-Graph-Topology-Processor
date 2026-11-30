@@ -29,9 +29,6 @@ The core is a pure-Python LinkNet structure, from the two papers in [`references
   networks*, 1971.
 - A. Anderson and R. Podmore, *IEEE Access*, 2022: LinkNet over CIM ConnectivityNodes and Terminals.
 
-[`benchmarks/RESULTS.md`](benchmarks/RESULTS.md) compares it with networkx, scipy, rustworkx and
-igraph on networks up to 128k buses.
-
 ## Status
 
 The repo is being rewritten for the CIM17 -> CIM18 change in distribution topology.
@@ -47,13 +44,10 @@ The repo is being rewritten for the CIM17 -> CIM18 change in distribution topolo
 Requires Python 3.10+ and [uv](https://github.com/astral-sh/uv).
 
 ```bash
-uv sync                       # cim-graph, cim-profiles and cimtables from sibling checkouts
+uv sync                       # cim-graph, cim-profiles and cimtables from PyPI
 uv sync --extra gridappsd      # plus the GridAPPS-D service
 .venv/bin/python -m pytest test
 ```
-
-`[tool.uv.sources]` in `pyproject.toml` points `cim-graph`, `cim-profiles` and `cimtables` at
-`../CIM-Graph`, `../CIM-Profiles` and `../CIM-Tables`.
 
 ## Usage
 
@@ -132,12 +126,10 @@ The service sets `CIMG_CIM_PROFILE=cimhub_2023`,
   `test/cim17` rebuilds the areas and checks them against it.
 - `new_topo_message.json`: the shape of the topology message.
 - `node_breaker_substation.cimtbl`: a small `cim18v17` node-breaker substation for the bus and island tests.
+- `IEEE13_CDPSM/` and `IEEE13_tiered/`: copies of the `cim18v17` IEEE13 feeder and its tier-2 switch areas
+  from [CIMTBL-Models](https://github.com/PNNL-CIM-Tools/CIMTBL-Models).
 
-The CIM18 (`cim18v17`) fixtures are the `.cimtbl` files in CIMTBL-Models.
-
-[`examples/9500node_example.ipynb`](examples/9500node_example.ipynb) is the CIM17-era DSO development
-notebook for `cim17/distribution/dso_topology.py`. Like that module, it is hardcoded to IEEE 9500
-names and to local paths.
+The tests need nothing outside the repo.
 
 ## License
 
